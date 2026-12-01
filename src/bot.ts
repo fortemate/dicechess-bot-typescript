@@ -21,7 +21,7 @@ import { chooseMove, type TurnContext } from './strategy.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function playTurn(client: BotClient, game: GameSummary, seeded: Set<string>): Promise<void> {
+export async function playTurn(client: BotClient, game: GameSummary, seeded: Set<string>): Promise<void> {
 	const gameId = game.gameId;
 
 	if (!seeded.has(gameId)) {
@@ -33,10 +33,35 @@ async function playTurn(client: BotClient, game: GameSummary, seeded: Set<string
 		seeded.add(gameId);
 	}
 
-	// One call gets dfen + clocks + the inline legal-move tree together; fall back to the
-	// dedicated (never-capped) endpoint only if the tree was too large to inline (rare).
 	const state = await client.snapshot(gameId);
-	const tree = state.legalMoves ?? (await client.legalMoves(gameId));
+	if (
+		!Number.isSafeInteger(state.version) ||
+		state.version !== game.version ||
+		state.activeSeat !== game.seat ||
+		state.dicePending !== true ||
+		typeof state.dfen !== 'string' ||
+		state.dfen.length === 0
+	) {
+		console.warn(`game ${gameId.slice(0, 8)}: pending state changed; retrying next poll`);
+		return;
+	}
+
+	let tree = state.legalMoves;
+	if (tree == null) {
+		const fetched = await client.legalMoves(gameId);
+		if (
+			fetched.version !== state.version ||
+			fetched.dfen !== state.dfen ||
+			fetched.dicePending !== true ||
+			fetched.legalMoves == null ||
+			typeof fetched.legalMoves !== 'object' ||
+			Array.isArray(fetched.legalMoves)
+		) {
+			console.warn(`game ${gameId.slice(0, 8)}: move tree unavailable for v${state.version}; retrying next poll`);
+			return;
+		}
+		tree = fetched.legalMoves;
+	}
 	const ctx: TurnContext = { dfen: state.dfen, legalMoves: tree, activeSeat: state.activeSeat, clocks: state.clocks };
 
 	const moves = await chooseMove(ctx);
@@ -109,9 +134,11 @@ async function main(): Promise<void> {
 	await new Promise<never>(() => {});
 }
 
-try {
-	await main();
-} catch (e) {
-	console.error(e);
-	process.exit(1);
+if (import.meta.main) {
+	try {
+		await main();
+	} catch (e) {
+		console.error(e);
+		process.exit(1);
+	}
 }

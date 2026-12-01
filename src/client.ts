@@ -49,10 +49,12 @@ export interface PublicGameState {
 	activeSeat: 'White' | 'Black';
 	dicePending: boolean;
 	clocks: Clocks | null;
-	/** The legal-move tree while `dicePending`; `null`/absent when it was too large to inline —
-	 * fetch the uncapped tree with `BotClient.legalMoves` in that case. */
+	/** The inline legal-move tree when supplied. Fetch it with `BotClient.legalMoves` if missing. */
 	legalMoves?: MoveTree | null;
 }
+
+/** The move tree and the pending game state it was computed for (`GET /games/{id}/moves`). */
+export type LegalMovesSnapshot = Pick<PublicGameState, 'version' | 'dfen' | 'dicePending' | 'legalMoves'>;
 
 export interface MoveVerdict {
 	applied: boolean;
@@ -149,9 +151,8 @@ export class BotClient {
 		return (data.games as GameSummary[]) ?? [];
 	}
 
-	async legalMoves(gameId: string): Promise<MoveTree> {
-		const data = await this.request('GET', `/games/${gameId}/moves`, undefined, false);
-		return ((data.legalMoves as MoveTree) ?? {}) as MoveTree;
+	legalMoves(gameId: string): Promise<LegalMovesSnapshot> {
+		return this.request('GET', `/games/${gameId}/moves`, undefined, false) as Promise<LegalMovesSnapshot>;
 	}
 
 	snapshot(gameId: string): Promise<PublicGameState> {
