@@ -121,3 +121,11 @@ unsigned registration remains rejected.
 
 This starter uses **polling** — the simplest mode, ideal for a cron/serverless
 function. For pure serverless register a **webhook** (the server POSTs your turns).
+
+The polling bot checks that the snapshot still matches the listed pending turn and uses its
+inline move tree when present. If `legalMoves` is missing or `null`, it fetches
+`GET /games/{id}/moves` and checks that the response has the same version and DFEN and that
+the roll is still pending. If the state changes or the tree is unavailable, the bot skips
+submission and reads the game again on the next poll. A valid empty tree is a forced pass
+handled by the server. `BotClient.legalMoves()` returns the tree together with the response
+version, DFEN, and pending status.
